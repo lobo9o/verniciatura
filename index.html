@@ -121,6 +121,23 @@
   #dettaglio .btn { width: 100%; padding: 10px; }
   #dettaglio .azioniDet { display: grid; gap: 8px; }
   #selInfo { color: var(--blu); }
+  #netA.attivo { background: #ef6c00; }
+
+  /* Disegni del codice (o di tutta la distinta): PDF si aprono, DXF e DWG si scaricano */
+  #disegni { position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #disegni .foglio { background: var(--card); width: 100%; max-width: 640px; max-height: 100%; overflow: auto; border-radius: 12px; padding: 12px 16px 16px; }
+  #disegni .testa { display: flex; align-items: center; gap: 8px; position: sticky; top: -12px; background: var(--card); padding: 4px 0 8px; }
+  #disegni h2 { font-size: 16px; margin: 0; }
+  #disLista .cod { margin-top: 10px; padding: 6px 8px; background: #eef3f8; border-radius: 6px; font-weight: 700; }
+  #disLista .cod span { font-weight: 400; color: var(--muted); }
+  #disLista .file { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e3e7ea; }
+  #disLista .file .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #disLista .file .info { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  #disLista .tipo { font-size: 11px; font-weight: 700; color: #fff; border-radius: 4px; padding: 1px 5px; flex: none; }
+  #disLista .tipo.pdf { background: #c62828; } #disLista .tipo.dxf { background: #1565c0; } #disLista .tipo.dwg { background: #6a1b9a; }
+  #disLista .btn { padding: 5px 10px; }
+  #disLista .nessuno { color: var(--muted); padding: 4px 8px; }
+  @media (max-width: 640px) { #disegni { padding: 0; align-items: flex-end; } #disegni .foglio { border-radius: 14px 14px 0 0; max-height: 90vh; } #disLista .file .info { display: none; } }
 
   /* Cartellino: anteprima dei fogli A4 (1 foglio per codice, lo stesso cartellino sopra e sotto), come nel programma */
   #stampa { position: fixed; inset: 0; z-index: 30; background: #5f6b73; display: none; flex-direction: column; }
@@ -161,7 +178,7 @@
     header { padding-top: 6px; padding-bottom: 6px; }
     header .btn { padding: 6px 10px; }
     .filtri input[type=search] { width: auto; flex: 1 1 100%; }
-    #togli, #stampaCart { padding: 6px 10px; flex: none; }
+    #togli, #stampaCart, #disegniBtn { padding: 6px 10px; flex: none; }
     .filtri .flag { flex: 1 0 100%; }
     #attivi:empty { display: none; }
     #attivi { width: 100%; }
@@ -189,6 +206,7 @@
     <span id="agg"></span>
     <span class="spazio"></span>
     <button class="btn grigio" id="vista" title="Passa dalle schede (smartphone) alla tabella come sul PC e viceversa">Tabella</button>
+    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
     <button class="btn verde" id="excel">Scarica Excel</button>
     <button class="btn blu" id="aggiorna">Aggiorna</button>
     <button class="btn grigio" id="esci">Esci</button>
@@ -198,6 +216,7 @@
     <label class="flag" title="Come nel programma: la ricerca cerca il codice a qualsiasi livello (SA, M, IM...) e fa vedere le distinte complete in cui è agganciato, con il codice in giallo. Con i filtri delle colonne (es. Centro = IM e M) si vedono solo quelle righe. Anche il filtro su Bolla part. / Bolla rientro fa vedere le distinte intere. ? = una cifra qualsiasi, * = qualsiasi testo"><input type="checkbox" id="inDistinta">Mostra codice in distinta</label>
     <button class="btn grigio" id="togli" title="Toglie filtri e ricerche. Se hai selezionato una riga, la fa vedere nell'esploso intero">Togli filtri</button>
     <button class="btn blu" id="stampaCart" title="Cartellino delle righe selezionate, come nel programma: righe M = cartellino verniciatura, altre righe = cartellino produzione, solo il codice padre = tutte le sue righe M">Stampa cartellino</button>
+    <button class="btn blu" id="disegniBtn" title="Disegni (PDF, DXF, DWG) delle righe selezionate; selezionando il codice padre, quelli di tutta la sua distinta">Disegni</button>
     <span id="attivi">Clic sull'intestazione di una colonna per filtrare (anche più valori)</span>
   </div>
   <div id="popup">
@@ -222,11 +241,17 @@
     <dl id="detDati"></dl>
     <div class="azioniDet">
       <button class="btn blu" id="detStampa">Stampa cartellino</button>
+      <button class="btn blu" id="detDisegni">Disegni</button>
       <button class="btn grigio" id="detMostra">Togli filtri e mostra nella distinta</button>
       <button class="btn grigio" id="detChiudi">Chiudi</button>
     </div>
   </div></div>
 </div>
+
+<div id="disegni"><div class="foglio">
+  <div class="testa"><h2>Disegni</h2><span class="spazio"></span><button class="btn grigio" id="disChiudi">Chiudi</button></div>
+  <div id="disLista"></div>
+</div></div>
 
 <div id="stampa">
   <div class="barra">
@@ -243,7 +268,9 @@ const SUPABASE_URL = "https://yzkfycwrvvqlcrnakpgu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_nuXDmQzVBxX-0Q2zSh4-5g_7vUKw_i0";
 // Uguale al programma: un nome utente senza @ diventa nome@produzione.local
 const DOMINIO = "produzione.local";
-const BUCKET = "produzione", FILE_DATI = "verniciatura.json.gz", FILE_EXCEL = "Verniciatura.xlsx";
+const BUCKET = "produzione", FILE_DATI = "verniciatura.json.gz", FILE_EXCEL = "Verniciatura.xlsx", FILE_DISEGNI = "disegni.json.gz";
+// Centri di lavoro del pulsante NET A. (gli stessi dei disegni messi online dal programma)
+const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR"];
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -276,6 +303,7 @@ async function carica() {
     const blob = await scarica(FILE_DATI);
     const testo = await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text();
     dati = JSON.parse(testo);
+    caricaElencoDisegni();
     prepara();
   } catch (e) {
     $("agg").textContent = e.message;
@@ -476,6 +504,8 @@ function filtra(inCima = true) {
     (filtroAttivo ? "  (filtro attivo)" : "");
   $("vuoto").style.display = visibili.length ? "none" : "block";
   if (!$("excel").disabled) $("excel").textContent = filtroAttivo ? "Scarica Excel (righe filtrate)" : "Scarica Excel";
+  $("netA").classList.toggle("attivo", netAttivo());
+  $("netA").textContent = netAttivo() ? "✔ NET A." : "NET A.";
   posizioni();
   if (inCima) $("scroll").scrollTop = 0;
   disegna();
@@ -878,6 +908,105 @@ $("stampaPagine").addEventListener("input", e => {
   if (!box || !foglio) return;
   for (const altro of foglio.querySelectorAll(`[data-ed="${box.dataset.ed}"] > span`)) if (altro !== e.target) altro.textContent = e.target.textContent;
 });
+
+// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR nella colonna Centro (secondo clic: si toglie)
+function netAttivo() {
+  const s = filtri["Centro"];
+  return !!s && s.size === CENTRI_NETA.length && CENTRI_NETA.every(c => s.has(c));
+}
+$("netA").onclick = () => {
+  if (!dati) return;
+  if (netAttivo()) delete filtri["Centro"];
+  else filtri["Centro"] = new Set(CENTRI_NETA);
+  filtra();
+};
+
+// ===== Disegni: il programma mette online PDF, DXF e DWG dei codici delle distinte aperte (centri NET A.)
+// e l'elenco disegni.json.gz: file = [{n nome, o file online, b byte, d data}], codici = { codice: [posizioni in file] }
+let elencoDis = null;
+async function caricaElencoDisegni() {
+  try {
+    const blob = await scarica(FILE_DISEGNI);
+    elencoDis = JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  } catch { elencoDis = null; }   // il programma non li ha ancora pubblicati
+}
+
+// Indirizzo temporaneo (1 ora) per aprire o scaricare un disegno dallo spazio privato
+async function urlFirmato(oggetto, nomeDownload) {
+  const t = await token();
+  if (!t) { esci(); throw new Error("Sessione scaduta"); }
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET}/${oggetto}`, {
+    method: "POST", headers: { Authorization: "Bearer " + t, apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ expiresIn: 3600 }) });
+  if (!r.ok) throw new Error(r.status === 400 || r.status === 404 ? "Questo disegno non è più online: premi Aggiorna e riprova." : "Errore " + r.status + " nell'aprire il disegno.");
+  const j = await r.json();
+  let u = SUPABASE_URL + "/storage/v1" + (j.signedURL || j.signedUrl);
+  if (nomeDownload) u += (u.includes("?") ? "&" : "?") + "download=" + encodeURIComponent(nomeDownload);
+  return u;
+}
+
+// Codici di cui mostrare i disegni: la riga scelta; il codice padre = tutta la sua distinta (solo i centri NET A.)
+function codiciDisegni(sel) {
+  const out = [];
+  for (const r of sel) {
+    const lista = r.p ? righe.slice(r.n).filter((x, i) => i === 0 || x.h === r).filter(x => x.p || CENTRI_NETA.includes(valore(x, "Centro"))) : [r];
+    for (const x of lista) if (!out.some(o => valore(o, "Articolo") === valore(x, "Articolo"))) out.push(x);
+  }
+  return out;
+}
+
+function apriDisegni(sel) {
+  if (!dati) return;
+  if (!sel.length) { alert("Seleziona una riga (o il codice padre per vedere i disegni di tutta la distinta)."); return; }
+  const lista = $("disLista");
+  if (!elencoDis) {
+    lista.innerHTML = `<div class="nessuno">I disegni non sono ancora online: li carica il programma (dalla versione 76), il primo caricamento richiede qualche minuto. Riprova più tardi con Aggiorna.</div>`;
+  } else {
+    const mb = b => b >= 1048576 ? (b / 1048576).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+    let html = "", conDisegni = 0;
+    const codici = codiciDisegni(sel);
+    for (const r of codici) {
+      const cod = valore(r, "Articolo"), files = (elencoDis.codici[cod] || []).map(i => elencoDis.file[i]).filter(Boolean);
+      if (files.length) conDisegni++;
+      html += `<div class="cod">${esc(cod)} <span>· ${esc(valore(r, "Centro"))} · ${esc(valore(r, "Descrizione"))}</span></div>`;
+      if (!files.length) { html += `<div class="nessuno">Nessun disegno</div>`; continue; }
+      for (const f of files) {
+        const ext = (f.n.split(".").pop() || "").toLowerCase();
+        html += `<div class="file"><span class="tipo ${esc(ext)}">${esc(ext.toUpperCase())}</span><span class="nome" title="${esc(f.n)}">${esc(f.n)}</span>` +
+          `<span class="info">${esc(f.d)} · ${mb(f.b)}</span>` +
+          (ext === "pdf" ? `<button class="btn blu" data-apri="${esc(f.o)}">Apri</button>` : "") +
+          `<button class="btn grigio" data-scarica="${esc(f.o)}" data-nome="${esc(f.n)}">Scarica</button></div>`;
+      }
+    }
+    if (codici.length > 1) html = `<div class="nessuno">${conDisegni} codici su ${codici.length} hanno disegni.</div>` + html;
+    lista.innerHTML = html;
+  }
+  $("disegni").style.display = "flex";
+}
+function chiudiDisegni() { $("disegni").style.display = "none"; }
+$("disChiudi").onclick = chiudiDisegni;
+$("disegni").addEventListener("click", e => { if (e.target === $("disegni")) chiudiDisegni(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") chiudiDisegni(); });
+$("disLista").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  // la finestra si apre subito (al clic), sennò il browser la blocca; l'indirizzo arriva dopo
+  const w = b.dataset.apri ? window.open("", "_blank") : null;
+  b.disabled = true;
+  try {
+    if (b.dataset.apri) {
+      const u = await urlFirmato(b.dataset.apri);
+      if (w) w.location.href = u; else location.href = u;
+    } else {
+      const a = document.createElement("a");
+      a.href = await urlFirmato(b.dataset.scarica, b.dataset.nome);
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  } catch (err) { w?.close(); alert(err.message); }
+  finally { b.disabled = false; }
+});
+$("disegniBtn").onclick = () => apriDisegni(righe.filter(r => selez.has(r.c)));
+$("detDisegni").onclick = () => { const r = perChiave.get(ultimaSel); chiudiDettaglio(); if (r) apriDisegni([r]); };
 
 function mostraApp() {
   $("login").style.display = "none";
