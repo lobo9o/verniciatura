@@ -51,6 +51,11 @@
   #intestazione > div:hover { background: #455a64; }
   #intestazione > div.filtrata { background: #c79100; }
   #intestazione > div::after { content: " ▾"; opacity: .6; font-size: 11px; }
+  /* bordo destro dell'intestazione: si trascina per allargare/stringere la colonna */
+  #intestazione > div { position: relative; }
+  #intestazione .allarga { position: absolute; top: 0; right: -1px; width: 9px; height: 100%; cursor: col-resize; touch-action: none; z-index: 1; }
+  #intestazione .allarga:hover, #intestazione .allarga.attiva { background: rgba(255,255,255,.45); }
+  #app.schede #intestazione .allarga { display: none; }
   /* Filtro di una colonna: elenco dei valori con le caselle, come nel programma */
   #popup { position: fixed; z-index: 10; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.18);
     width: 280px; max-width: calc(100vw - 32px); display: none; flex-direction: column; max-height: min(460px, calc(100vh - 32px)); }
@@ -206,7 +211,7 @@
     <span id="agg"></span>
     <span class="spazio"></span>
     <button class="btn grigio" id="vista" title="Passa dalle schede (smartphone) alla tabella come sul PC e viceversa">Tabella</button>
-    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
+    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
     <button class="btn verde" id="excel">Scarica Excel</button>
     <button class="btn blu" id="aggiorna">Aggiorna</button>
     <button class="btn grigio" id="esci">Esci</button>
@@ -217,7 +222,7 @@
     <button class="btn grigio" id="togli" title="Toglie filtri e ricerche. Se hai selezionato una riga, la fa vedere nell'esploso intero">Togli filtri</button>
     <button class="btn blu" id="stampaCart" title="Cartellino delle righe selezionate, come nel programma: righe M = cartellino verniciatura, altre righe = cartellino produzione, solo il codice padre = tutte le sue righe M">Stampa cartellino</button>
     <button class="btn blu" id="disegniBtn" title="Disegni (PDF, DXF, DWG) delle righe selezionate; selezionando il codice padre, quelli di tutta la sua distinta">Disegni</button>
-    <span id="attivi">Clic sull'intestazione di una colonna per filtrare (anche più valori)</span>
+    <span id="attivi">Clic sull'intestazione di una colonna per filtrare (anche più valori); trascina il suo bordo destro per allargarla</span>
   </div>
   <div id="popup">
     <h2 id="popupTitolo"></h2>
@@ -270,7 +275,9 @@ const SUPABASE_KEY = "sb_publishable_nuXDmQzVBxX-0Q2zSh4-5g_7vUKw_i0";
 const DOMINIO = "produzione.local";
 const BUCKET = "produzione", FILE_DATI = "verniciatura.json.gz", FILE_EXCEL = "Verniciatura.xlsx", FILE_DISEGNI = "disegni.json.gz";
 // Centri di lavoro del pulsante NET A. (gli stessi dei disegni messi online dal programma)
-const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR"];
+const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR", "RO", "LI", "ZI"];
+// Centri dei disegni messi online dal programma (Disegni sul codice padre)
+const CENTRI_DISEGNI = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR"];
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -327,15 +334,12 @@ function prepara() {
   $("agg").textContent = "Aggiornato il " + d.toLocaleDateString("it-IT") + " alle " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 
   // Larghezze come nel programma, un po' più larghe (il codice anche per il rientro dei livelli)
-  // Stato: solo bollino e IMB, basta una colonna stretta
-  const px = colonne.map((c, i) => i === ix["Stato"] ? 78 : Math.round(Math.max(c.w * 1.3, 46) + (i === ix["Articolo"] ? 40 : 0)));
-  const larg = px.map(w => w + "px").join(" ");
+  // Stato: solo bollino e IMB, basta una colonna stretta. Quelle allargate/strette a mano restano (per nome di colonna)
+  pxBase = colonne.map((c, i) => i === ix["Stato"] ? 78 : Math.round(Math.max(c.w * 1.3, 46) + (i === ix["Articolo"] ? 40 : 0)));
+  px = colonne.map((c, i) => larghezzeMano[c.n] || pxBase[i]);
   const intest = $("intestazione");
-  intest.style.gridTemplateColumns = larg;
-  intest.innerHTML = colonne.map((c, i) => `<div data-c="${i}" title="Clic per filtrare">${esc(c.n)}</div>`).join("");
-  $("tabella").dataset.colonne = larg;
-  const tot = px.reduce((s, w) => s + w, 0);
-  intest.style.width = $("tabella").style.width = tot + "px";
+  intest.innerHTML = colonne.map((c, i) => `<div data-c="${i}" title="Clic per filtrare">${esc(c.n)}<span class="allarga" title="Trascina per allargare o stringere la colonna (doppio clic: larghezza normale)"></span></div>`).join("");
+  applicaLarghezze();
 
   // i filtri restano ricaricando (sono per nome di colonna); quelli di colonne che non ci sono più si tolgono
   for (const n of Object.keys(filtri)) if (!(n in ix) && n !== IMB_KEY) delete filtri[n];
@@ -436,10 +440,55 @@ $("popupOk").onclick = () => {
 };
 $("popupCerca").addEventListener("keydown", e => { if (e.key === "Enter") $("popupOk").click(); if (e.key === "Escape") chiudiFiltro(); });
 $("intestazione").addEventListener("click", e => {
+  if (e.target.classList.contains("allarga") || Date.now() - fineTrascina < 300) return;   // trascinando il bordo non si apre il filtro
   const d = e.target.closest("[data-c]");
   if (d) { e.stopPropagation(); popupCol === +d.dataset.c ? chiudiFiltro() : apriFiltro(+d.dataset.c, d); }
 });
 document.addEventListener("click", e => { if (popupCol >= 0 && !$("popup").contains(e.target)) chiudiFiltro(); });
+
+// ===== Larghezza delle colonne: si trascina il bordo destro dell'intestazione (doppio clic = torna normale).
+// Resta su questo PC/telefono (localStorage), per nome di colonna
+let px = [], pxBase = [], larghezzeMano = {}, fineTrascina = 0;
+try { larghezzeMano = JSON.parse(localStorage.getItem("larghezze") || "{}") || {}; } catch { larghezzeMano = {}; }
+function salvaLarghezze() { try { localStorage.setItem("larghezze", JSON.stringify(larghezzeMano)); } catch { } }
+function applicaLarghezze() {
+  const larg = px.map(w => w + "px").join(" ");
+  const intest = $("intestazione");
+  intest.style.gridTemplateColumns = larg;
+  $("tabella").dataset.colonne = larg;
+  intest.style.width = $("tabella").style.width = px.reduce((s, w) => s + w, 0) + "px";
+}
+$("intestazione").addEventListener("pointerdown", e => {
+  if (!e.target.classList.contains("allarga")) return;
+  e.preventDefault(); e.stopPropagation();
+  const m = e.target, c = +m.parentElement.dataset.c, x0 = e.clientX, w0 = px[c];
+  m.setPointerCapture(e.pointerId);
+  m.classList.add("attiva");
+  let ridisegno = 0;
+  const muovi = ev => {
+    px[c] = Math.max(24, Math.round(w0 + ev.clientX - x0));
+    applicaLarghezze();
+    cancelAnimationFrame(ridisegno);
+    ridisegno = requestAnimationFrame(disegna);
+  };
+  const fine = () => {
+    m.removeEventListener("pointermove", muovi);
+    m.classList.remove("attiva");
+    fineTrascina = Date.now();
+    if (px[c] !== w0) { larghezzeMano[colonne[c].n] = px[c]; salvaLarghezze(); }
+    disegna();
+  };
+  m.addEventListener("pointermove", muovi);
+  m.addEventListener("pointerup", fine, { once: true });
+  m.addEventListener("pointercancel", fine, { once: true });
+});
+$("intestazione").addEventListener("dblclick", e => {
+  if (!e.target.classList.contains("allarga")) return;
+  const c = +e.target.parentElement.dataset.c;
+  delete larghezzeMano[colonne[c].n]; salvaLarghezze();
+  px[c] = pxBase[c];
+  applicaLarghezze(); disegna();
+});
 
 // Cerca come nel programma: ? = una cifra/lettera qualsiasi, * = qualsiasi testo.
 // intero: con ? e * deve corrispondere tutto il testo (es. codice 123*66 = inizia con 123 e finisce con 66)
@@ -909,7 +958,7 @@ $("stampaPagine").addEventListener("input", e => {
   for (const altro of foglio.querySelectorAll(`[data-ed="${box.dataset.ed}"] > span`)) if (altro !== e.target) altro.textContent = e.target.textContent;
 });
 
-// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR nella colonna Centro (secondo clic: si toglie)
+// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI nella colonna Centro (secondo clic: si toglie)
 function netAttivo() {
   const s = filtri["Centro"];
   return !!s && s.size === CENTRI_NETA.length && CENTRI_NETA.every(c => s.has(c));
@@ -949,7 +998,7 @@ async function urlFirmato(oggetto, nomeDownload) {
 function codiciDisegni(sel) {
   const out = [];
   for (const r of sel) {
-    const lista = r.p ? righe.slice(r.n).filter((x, i) => i === 0 || x.h === r).filter(x => x.p || CENTRI_NETA.includes(valore(x, "Centro"))) : [r];
+    const lista = r.p ? righe.slice(r.n).filter((x, i) => i === 0 || x.h === r).filter(x => x.p || CENTRI_DISEGNI.includes(valore(x, "Centro"))) : [r];
     for (const x of lista) if (!out.some(o => valore(o, "Articolo") === valore(x, "Articolo"))) out.push(x);
   }
   return out;
