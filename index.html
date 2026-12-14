@@ -562,7 +562,7 @@ function scheda(r, n) {
   if (r.p) l3 = [esc(valore(r, "Ordine")), esc(valore(r, "Cliente")), campo("Cons.", "Consegna"), campo("Lista", "Lista"), campo("Col.", "Colore")];
   else {
     const part = valore(r, "Partiti"), rien = valore(r, "Rientrati"), m = valore(r, "Centro") === "M";
-    l3 = [campo("Centro", "Centro"), campo("Dest.", "Dest."),
+    l3 = [campo("Centro", "Centro"), campo("Prod.", "Prod."), campo("Dest.", "Dest."),
       part ? (m ? `<span class="tag cp">Part. ${esc(part)}</span>` : campo("Part.", "Partiti")) : "",
       rien ? (m ? `<span class="tag cr">Rientr. ${esc(rien)}</span>` : campo("Rientr.", "Rientrati")) : "",
       campo("Imb.", "Imballati"), esc(valore(r, "Verniciatore")), campo("Bolla", "Bolla part."), campo("Rientro", "Bolla rientro")];
