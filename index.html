@@ -211,7 +211,7 @@
     <span id="agg"></span>
     <span class="spazio"></span>
     <button class="btn grigio" id="vista" title="Passa dalle schede (smartphone) alla tabella come sul PC e viceversa">Tabella</button>
-    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
+    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
     <button class="btn verde" id="excel">Scarica Excel</button>
     <button class="btn blu" id="aggiorna">Aggiorna</button>
     <button class="btn grigio" id="esci">Esci</button>
@@ -275,7 +275,7 @@ const SUPABASE_KEY = "sb_publishable_nuXDmQzVBxX-0Q2zSh4-5g_7vUKw_i0";
 const DOMINIO = "produzione.local";
 const BUCKET = "produzione", FILE_DATI = "verniciatura.json.gz", FILE_EXCEL = "Verniciatura.xlsx", FILE_DISEGNI = "disegni.json.gz";
 // Centri di lavoro del pulsante NET A. (gli stessi dei disegni messi online dal programma)
-const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR", "RO", "LI", "ZI"];
+const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR", "RO", "LI", "ZI", "LA"];
 // Centri dei disegni messi online dal programma (Disegni sul codice padre)
 const CENTRI_DISEGNI = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR"];
 
@@ -958,7 +958,7 @@ $("stampaPagine").addEventListener("input", e => {
   for (const altro of foglio.querySelectorAll(`[data-ed="${box.dataset.ed}"] > span`)) if (altro !== e.target) altro.textContent = e.target.textContent;
 });
 
-// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI nella colonna Centro (secondo clic: si toglie)
+// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA nella colonna Centro (secondo clic: si toglie)
 function netAttivo() {
   const s = filtri["Centro"];
   return !!s && s.size === CENTRI_NETA.length && CENTRI_NETA.every(c => s.has(c));
