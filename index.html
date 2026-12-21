@@ -323,7 +323,7 @@ function prepara() {
   colonne.forEach((c, i) => ix[c.n] = i);
   let padre = null;
   righe = dati.righe.map((r, n) => {
-    const riga = { n, p: !!r.p, l: r.l, c: r.c || "", k: r.k || "", b: r.b || null, i: r.i || "", v: r.v };
+    const riga = { n, p: !!r.p, l: r.l, c: r.c || "", k: r.k || "", b: r.b || null, i: r.i || "", v: r.v, s: r.s || null, t: r.t || null };
     if (riga.p) padre = riga;
     riga.h = riga.p ? riga : padre;
     riga.testo = r.v.join(" ").toLowerCase();
@@ -597,6 +597,24 @@ function primaRiga(y) {   // prima riga che si vede a quell'altezza
 }
 
 function valore(r, nome) { return nome in ix ? r.v[ix[nome]] || "" : ""; }
+// Colori scelti nel programma (Admin → Supremo): sfondo della casella e colore delle scritte (codice e descrizione).
+// Il giallo del codice cercato vince; sulle caselle Partiti/Rientrati colorate la scritta torna scura.
+function coloreSicuro(c) { return /^#[0-9A-Fa-f]{6}$/.test(c || "") ? c : ""; }
+function stileColori(r, c, cls) {
+  if (cls.includes("trovato")) return "";
+  const sf = coloreSicuro(r.s && r.s[c]), sc = coloreSicuro(r.t && r.t[c]);
+  let st = "";
+  if (sf) st += `background:${sf};` + (sc || !/\bc[pr]\b/.test(cls) ? "" : "color:#212121;");
+  if (sc) st += `color:${sc};font-weight:700;`;
+  return st ? ` style="${st}"` : "";
+}
+// Schede (telefono): gli stessi colori su codice e descrizione
+function stileScheda(r, nome) {
+  const c = ix[nome];
+  if (c === undefined || trovati.get(r)?.has(c)) return "";
+  const s = stileColori(r, c, "");
+  return s && r.s && coloreSicuro(r.s[c]) ? s.replace('style="', 'style="padding:0 4px;border-radius:3px;flex:0 1 auto;') : s;
+}
 function bollinoHtml(r) { return r.b ? `<span class="dot" style="background:${r.b}"></span>` : ""; }
 // Sul codice padre: IMB = tutti i pezzi imballati (etichette colli), verde; IMB n = imballati solo n pezzi, arancione
 function imbHtml(r) { return r.i ? `<span class="imb" style="color:${r.i === "IMB" ? "#1b5e20" : "#e65100"}">${esc(r.i)}</span>` : ""; }
@@ -604,8 +622,8 @@ function titoloStato(r) { return [r.b ? BOLLINI[r.b.toUpperCase()] || "" : "", r
 
 function scheda(r, n) {
   const q = valore(r, "Q.tà");
-  const l1 = `<div class="l1">${bollinoHtml(r)}${imbHtml(r)}<span class="cod${trovati.get(r)?.has(ix["Articolo"]) ? " trovato" : ""}">${esc(valore(r, "Articolo"))}</span>${q ? `<span class="q">Q.tà ${esc(q)}</span>` : ""}</div>`;
-  const l2 = `<div class="l2">${esc(valore(r, "Descrizione"))}</div>`;
+  const l1 = `<div class="l1">${bollinoHtml(r)}${imbHtml(r)}<span class="cod${trovati.get(r)?.has(ix["Articolo"]) ? " trovato" : ""}"${stileScheda(r, "Articolo")}>${esc(valore(r, "Articolo"))}</span>${q ? `<span class="q">Q.tà ${esc(q)}</span>` : ""}</div>`;
+  const l2 = `<div class="l2"><span${stileScheda(r, "Descrizione")}>${esc(valore(r, "Descrizione"))}</span></div>`;
   const campo = (et, nome) => { const v = valore(r, nome); return v ? `${et} <b>${esc(v)}</b>` : ""; };
   let l3;
   if (r.p) l3 = [esc(valore(r, "Ordine")), esc(valore(r, "Cliente")), campo("Cons.", "Consegna"), campo("Lista", "Lista"), campo("Col.", "Colore")];
@@ -711,14 +729,14 @@ function disegna() {
       if (!r.p && col.p && conPadre) v = "";
       if (c === iS) {
         // come nel programma: solo il bollino (e IMB sul padre), senza scritte
-        celle += `<div title="${esc(titoloStato(r))}">${bollinoHtml(r)}${imbHtml(r)}</div>`;
+        celle += `<div${stileColori(r, c, "")} title="${esc(titoloStato(r))}">${bollinoHtml(r)}${imbHtml(r)}</div>`;
         continue;
       }
       if (c === iA) v = " ".repeat(r.l * 2) + v;   // codice rientrato per livello
       if (trovati.get(r)?.has(c)) cls += " trovato";
       if (r.v[iC] === "M" && v !== "" && c === iP) cls += " cp";
       if (r.v[iC] === "M" && v !== "" && c === iR) cls += " cr";
-      celle += `<div class="${cls}" title="${esc(r.v[c])}">${esc(v)}</div>`;
+      celle += `<div class="${cls}"${stileColori(r, c, cls)} title="${esc(r.v[c])}">${esc(v)}</div>`;
     }
     html += `<div class="riga ${r.p ? "p" : r.k}${classeSel(r)}" data-n="${n}" style="top:${n * ROW}px;grid-template-columns:${tab.dataset.colonne}">${celle}</div>`;
   }
@@ -791,6 +809,12 @@ async function excelFiltrato() {
     const s = sfondi[r.p ? "p" : r.k];
     if (s) for (let c = 1; c <= nc; c++) row.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: s } };
     if (r.p) row.font = { bold: true };
+    // colori scelti nel programma (Supremo)
+    for (let c = 0; c < colonne.length; c++) {
+      const sf = coloreSicuro(r.s && r.s[c]), sc = coloreSicuro(r.t && r.t[c]);
+      if (sf) row.getCell(c + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + sf.slice(1).toUpperCase() } };
+      if (sc) row.getCell(c + 1).font = { bold: true, color: { argb: "FF" + sc.slice(1).toUpperCase() } };
+    }
   }
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: nc } };
   const buf = await wb.xlsx.writeBuffer();
