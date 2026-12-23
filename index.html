@@ -127,6 +127,17 @@
   #dettaglio .azioniDet { display: grid; gap: 8px; }
   #selInfo { color: var(--blu); }
   #netA.attivo { background: #ef6c00; }
+  /* Colonna Uff.T.: casella sul codice padre, spunta grigia sui figli */
+  .riga > div.uff { text-align: center; padding: 0; }
+  .uffchk { width: 17px; height: 17px; margin: 0; vertical-align: -4px; cursor: pointer; accent-color: var(--verdescuro); }
+  .uffok { color: var(--verdescuro); font-weight: 700; }
+  .scheda .uffchk { width: 22px; height: 22px; flex: none; }
+  #conferma { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #conferma .foglio { background: var(--card); width: 100%; max-width: 400px; border-radius: 12px; padding: 18px 18px 16px; }
+  #conferma h2 { font-size: 17px; margin: 0 0 8px; color: var(--rosso); }
+  #conferma p { margin: 0 0 16px; }
+  #conferma .azioni { display: flex; gap: 8px; justify-content: flex-end; }
+  #conferma .btn { min-width: 80px; }
 
   /* Disegni del codice (o di tutta la distinta): PDF si aprono, DXF e DWG si scaricano */
   #disegni { position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; padding: 16px; }
@@ -211,7 +222,7 @@
     <span id="agg"></span>
     <span class="spazio"></span>
     <button class="btn grigio" id="vista" title="Passa dalle schede (smartphone) alla tabella come sul PC e viceversa">Tabella</button>
-    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
+    <button class="btn blu" id="netA" title="Solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA, FE (filtro sulla colonna Centro). Di nuovo clic per toglierlo">NET A.</button>
     <button class="btn verde" id="excel">Scarica Excel</button>
     <button class="btn blu" id="aggiorna">Aggiorna</button>
     <button class="btn grigio" id="esci">Esci</button>
@@ -253,6 +264,12 @@
   </div></div>
 </div>
 
+<div id="conferma"><div class="foglio">
+  <h2>Attenzione</h2>
+  <p id="confTesto"></p>
+  <div class="azioni"><button class="btn grigio" id="confNo">No</button><button class="btn blu" id="confSi">Sì</button></div>
+</div></div>
+
 <div id="disegni"><div class="foglio">
   <div class="testa"><h2>Disegni</h2><span class="spazio"></span><button class="btn grigio" id="disChiudi">Chiudi</button></div>
   <div id="disLista"></div>
@@ -275,7 +292,13 @@ const SUPABASE_KEY = "sb_publishable_nuXDmQzVBxX-0Q2zSh4-5g_7vUKw_i0";
 const DOMINIO = "produzione.local";
 const BUCKET = "produzione", FILE_DATI = "verniciatura.json.gz", FILE_EXCEL = "Verniciatura.xlsx", FILE_DISEGNI = "disegni.json.gz";
 // Centri di lavoro del pulsante NET A. (gli stessi dei disegni messi online dal programma)
-const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR", "RO", "LI", "ZI", "LA"];
+const CENTRI_NETA = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR", "RO", "LI", "ZI", "LA", "FE"];
+// Colonna Uff.T. (solo sul sito): l'ufficio tecnico spunta il codice padre gestito, i suoi figli risultano gestiti con lui.
+// Le spunte si salvano subito su Supabase (tabella uff_tecnico, chiave Lista|Seq del padre come nel programma)
+// e si tolgono da sole quando il codice è evaso (non è più tra le distinte aperte pubblicate dal programma).
+const UFF = "Uff.T.", TAB_UFF = "uff_tecnico", UFF_SI = "Gestito", UFF_NO = "Da gestire";
+// Solo questi utenti spuntano/tolgono (uguale alle regole in supabase_setup.sql); gli altri vedono la colonna in sola lettura
+const UTENTI_UFF = ["tecnico@produzione.local"];
 // Centri dei disegni messi online dal programma (Disegni sul codice padre)
 const CENTRI_DISEGNI = ["IM", "M", "LS", "LT", "PI", "PU", "SA", "TE", "TR"];
 
@@ -307,9 +330,15 @@ async function scarica(nome) {
 async function carica() {
   $("aggiorna").disabled = true;
   try {
-    const blob = await scarica(FILE_DATI);
+    const [blob, spunte, sess] = await Promise.all([scarica(FILE_DATI), leggiUff().catch(e => e), sb.auth.getSession()]);
+    puoSpuntare = UTENTI_UFF.includes((sess.data.session?.user?.email || "").toLowerCase());
     const testo = await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text();
     dati = JSON.parse(testo);
+    if (spunte instanceof Map) {
+      for (const k of uffInCorso) { if (uff.has(k)) spunte.set(k, uff.get(k)); else spunte.delete(k); }   // salvataggi ancora in corso
+      uff = spunte; uffErrore = "";
+    } else uffErrore = "Colonna Uff.T. non disponibile: " + (/relation|exist|schema cache/i.test(spunte?.message || "")
+      ? "manca la tabella su Supabase (supabase_setup.sql)" : "spunte non lette, premi Aggiorna");
     caricaElencoDisegni();
     prepara();
   } catch (e) {
@@ -318,24 +347,31 @@ async function carica() {
 }
 
 function prepara() {
-  colonne = dati.colonne;
+  // colonna Uff.T. aggiunta dalla pagina, subito prima di Ordine
+  colonne = dati.colonne.slice();
+  const iOrd = colonne.findIndex(c => c.n === "Ordine"), iU = iOrd >= 0 ? iOrd : 0;
+  colonne.splice(iU, 0, { n: UFF, d: false, p: false, w: 40 });
+  const conUff = a => { if (!a) return null; const x = a.slice(); x.splice(iU, 0, ""); return x; };
   ix = {};
   colonne.forEach((c, i) => ix[c.n] = i);
   let padre = null;
   righe = dati.righe.map((r, n) => {
-    const riga = { n, p: !!r.p, l: r.l, c: r.c || "", k: r.k || "", b: r.b || null, i: r.i || "", v: r.v, s: r.s || null, t: r.t || null };
+    const riga = { n, p: !!r.p, l: r.l, c: r.c || "", k: r.k || "", b: r.b || null, i: r.i || "", v: conUff(r.v), s: conUff(r.s), t: conUff(r.t) };
     if (riga.p) padre = riga;
     riga.h = riga.p ? riga : padre;
     riga.testo = r.v.join(" ").toLowerCase();
     return riga;
   });
   perChiave = new Map(righe.map(r => [r.c, r]));
+  pulisciUff();
+  valoriUff();
   const d = new Date(dati.aggiornato);
-  $("agg").textContent = "Aggiornato il " + d.toLocaleDateString("it-IT") + " alle " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  $("agg").textContent = "Aggiornato il " + d.toLocaleDateString("it-IT") + " alle " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) +
+    (uffErrore ? " · ⚠ " + uffErrore : "");
 
   // Larghezze come nel programma, un po' più larghe (il codice anche per il rientro dei livelli)
   // Stato: solo bollino e IMB, basta una colonna stretta. Quelle allargate/strette a mano restano (per nome di colonna)
-  pxBase = colonne.map((c, i) => i === ix["Stato"] ? 78 : Math.round(Math.max(c.w * 1.3, 46) + (i === ix["Articolo"] ? 40 : 0)));
+  pxBase = colonne.map((c, i) => i === ix["Stato"] ? 78 : i === ix[UFF] ? 58 : Math.round(Math.max(c.w * 1.3, 46) + (i === ix["Articolo"] ? 40 : 0)));
   px = colonne.map((c, i) => larghezzeMano[c.n] || pxBase[i]);
   const intest = $("intestazione");
   intest.innerHTML = colonne.map((c, i) => `<div data-c="${i}" title="Clic per filtrare">${esc(c.n)}<span class="allarga" title="Trascina per allargare o stringere la colonna (doppio clic: larghezza normale)"></span></div>`).join("");
@@ -362,6 +398,7 @@ function valoreImb(r) { return !r.h.i ? IMB_VALORI[0] : r.h.i === "IMB" ? IMB_VA
 function valoreFiltro(r, c) {
   const n = colonne[c].n;
   if (n === "Stato") return r.b ? (BOLLINI[r.b.toUpperCase()] || r.b) : "Nessun bollino";
+  if (n === UFF) return uff.has(r.h.c) ? UFF_SI : UFF_NO;
   if (n === "Colore" || n === "Lista") return r.h.v[c] || VUOTO;
   return r.v[c] || VUOTO;
 }
@@ -374,6 +411,7 @@ function valoriColonna(c) {
   const n = colonne[c].n;
   let v = [...set];
   if (n === "Stato") v.sort((a, b) => (ORDINE_BOLLINI.indexOf(a) + 99) % 99 - (ORDINE_BOLLINI.indexOf(b) + 99) % 99);
+  else if (n === UFF) v.sort((a, b) => (a === UFF_NO ? 0 : 1) - (b === UFF_NO ? 0 : 1));
   else {
     const data = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s); return m ? m[3] + m[2] + m[1] : null; };
     v.sort((a, b) => a === VUOTO ? -1 : b === VUOTO ? 1
@@ -622,7 +660,7 @@ function titoloStato(r) { return [r.b ? BOLLINI[r.b.toUpperCase()] || "" : "", r
 
 function scheda(r, n) {
   const q = valore(r, "Q.tà");
-  const l1 = `<div class="l1">${bollinoHtml(r)}${imbHtml(r)}<span class="cod${trovati.get(r)?.has(ix["Articolo"]) ? " trovato" : ""}"${stileScheda(r, "Articolo")}>${esc(valore(r, "Articolo"))}</span>${q ? `<span class="q">Q.tà ${esc(q)}</span>` : ""}</div>`;
+  const l1 = `<div class="l1">${uffScheda(r)}${bollinoHtml(r)}${imbHtml(r)}<span class="cod${trovati.get(r)?.has(ix["Articolo"]) ? " trovato" : ""}"${stileScheda(r, "Articolo")}>${esc(valore(r, "Articolo"))}</span>${q ? `<span class="q">Q.tà ${esc(q)}</span>` : ""}</div>`;
   const l2 = `<div class="l2"><span${stileScheda(r, "Descrizione")}>${esc(valore(r, "Descrizione"))}</span></div>`;
   const campo = (et, nome) => { const v = valore(r, nome); return v ? `${et} <b>${esc(v)}</b>` : ""; };
   let l3;
@@ -670,6 +708,8 @@ function aggiornaSel() {
 $("tabella").addEventListener("mousedown", e => { if (e.shiftKey) e.preventDefault(); });   // Maiusc+clic non seleziona il testo
 $("tabella").addEventListener("click", e => {
   if (popupCol >= 0) return;   // con il filtro aperto il clic lo chiude soltanto
+  const chk = e.target.closest(".uffchk");
+  if (chk) { e.preventDefault(); cambiaUff(chk.dataset.k); return; }   // casella Uff.T.: non seleziona la riga
   const el = e.target.closest("[data-n]");
   if (!el) return;
   const n = +el.dataset.n, r = visibili[n];
@@ -716,7 +756,7 @@ function disegna() {
     tab.innerHTML = html;
     return;
   }
-  const iS = ix["Stato"], iA = ix["Articolo"], iP = ix["Partiti"], iR = ix["Rientrati"], iC = ix["Centro"];
+  const iS = ix["Stato"], iA = ix["Articolo"], iP = ix["Partiti"], iR = ix["Rientrati"], iC = ix["Centro"], iU = ix[UFF];
   let html = "";
   for (let n = da; n < a; n++) {
     const r = visibili[n];
@@ -732,6 +772,7 @@ function disegna() {
         celle += `<div${stileColori(r, c, "")} title="${esc(titoloStato(r))}">${bollinoHtml(r)}${imbHtml(r)}</div>`;
         continue;
       }
+      if (c === iU) { celle += cellaUff(r); continue; }
       if (c === iA) v = " ".repeat(r.l * 2) + v;   // codice rientrato per livello
       if (trovati.get(r)?.has(c)) cls += " trovato";
       if (r.v[iC] === "M" && v !== "" && c === iP) cls += " cp";
@@ -982,7 +1023,101 @@ $("stampaPagine").addEventListener("input", e => {
   for (const altro of foglio.querySelectorAll(`[data-ed="${box.dataset.ed}"] > span`)) if (altro !== e.target) altro.textContent = e.target.textContent;
 });
 
-// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA nella colonna Centro (secondo clic: si toglie)
+// ===== Uff.T.: codici padre gestiti dall'ufficio tecnico (chiave Lista|Seq → {chiave, articolo, utente, quando})
+let uff = new Map(), uffErrore = "", puoSpuntare = false;
+const uffInCorso = new Set();
+
+async function leggiUff() {
+  const tutti = new Map();
+  for (let da = 0; ; da += 1000) {
+    const { data, error } = await sb.from(TAB_UFF).select("chiave,articolo,utente,quando").range(da, da + 999);
+    if (error) throw error;
+    for (const x of data) tutti.set(x.chiave, x);
+    if (data.length < 1000) break;
+  }
+  return tutti;
+}
+
+// Spunte di codici che non sono più tra le distinte aperte = codici evasi: si tolgono anche da Supabase.
+// (Il programma pubblica solo le distinte aperte; un codice non evaso resta, anche con le nuove esplosioni.)
+function pulisciUff() {
+  const aperti = new Set(righe.filter(r => r.p).map(r => r.c));
+  if (!aperti.size || uffErrore || !puoSpuntare) return;   // pulisce solo l'ufficio tecnico (gli altri non possono cancellare)
+  const via = [...uff.keys()].filter(k => !aperti.has(k) && !uffInCorso.has(k));
+  if (!via.length) return;
+  for (const k of via) uff.delete(k);
+  for (let i = 0; i < via.length; i += 200) sb.from(TAB_UFF).delete().in("chiave", via.slice(i, i + 200)).then(() => { }, () => { });
+}
+
+// Valore della colonna (per l'Excel e il dettaglio): "Gestito" su padre e figli
+function valoriUff() {
+  const iU = ix[UFF];
+  if (iU === undefined) return;
+  for (const r of righe) r.v[iU] = uff.has(r.h.c) ? UFF_SI : "";
+}
+
+function titoloUff(r) {
+  const x = uff.get(r.h.c);
+  if (!x) return r.p && puoSpuntare ? "Da gestire: clic per segnarlo gestito (anche tutta la sua distinta)" : "Da gestire";
+  const q = x.quando ? new Date(x.quando) : null;
+  return "Gestito" + (x.utente ? " da " + x.utente : "") + (q ? " il " + q.toLocaleDateString("it-IT") + " alle " + q.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "");
+}
+function cellaUff(r) {
+  const si = uff.has(r.h.c);
+  if (r.p) return `<div class="uff" title="${esc(titoloUff(r))}"><input type="checkbox" class="uffchk" data-k="${esc(r.c)}"${si ? " checked" : ""}${uffErrore || !puoSpuntare ? " disabled" : ""}></div>`;
+  return `<div class="uff" title="${esc(titoloUff(r))}">${si ? '<span class="uffok">✔</span>' : ""}</div>`;
+}
+function uffScheda(r) {
+  if (r.p) return `<input type="checkbox" class="uffchk" title="${esc(UFF + " " + titoloUff(r))}" data-k="${esc(r.c)}"${uff.has(r.c) ? " checked" : ""}${uffErrore || !puoSpuntare ? " disabled" : ""}>`;
+  return uff.has(r.h.c) ? `<span class="uffok" title="${esc(UFF + " " + titoloUff(r))}">✔</span>` : "";
+}
+
+// Finestra Sì / No
+function chiedi(testo) {
+  return new Promise(ok => {
+    $("confTesto").textContent = testo;
+    $("conferma").style.display = "flex";
+    const fine = v => { $("conferma").style.display = "none"; $("confSi").onclick = $("confNo").onclick = null; ok(v); };
+    $("confSi").onclick = () => fine(true);
+    $("confNo").onclick = () => fine(false);
+    $("confNo").focus();
+  });
+}
+
+function dopoUff() {
+  valoriUff();
+  if (UFF in filtri) filtra(false);   // filtrando "Da gestire" il codice appena spuntato sparisce
+  else disegna();
+}
+
+async function cambiaUff(k) {
+  const r = perChiave.get(k);
+  if (!r || !r.p || uffInCorso.has(k)) return;
+  if (uffErrore) { alert(uffErrore); return; }
+  if (!puoSpuntare) return;
+  const art = valore(r, "Articolo");
+  const vecchio = uff.get(k);
+  if (vecchio && !await chiedi(`Riaprire il codice ${art}?\n\nIl codice e tutti i codici della sua distinta tornano "Da gestire".`)) return;
+  uffInCorso.add(k);
+  let rec = null;
+  if (vecchio) uff.delete(k);
+  else {
+    const { data } = await sb.auth.getSession();
+    const em = data.session?.user?.email || "";
+    rec = { chiave: k, articolo: art, utente: em.endsWith("@" + DOMINIO) ? em.slice(0, -DOMINIO.length - 1) : em, quando: new Date().toISOString() };
+    uff.set(k, rec);
+  }
+  dopoUff();
+  const { error } = vecchio ? await sb.from(TAB_UFF).delete().eq("chiave", k) : await sb.from(TAB_UFF).upsert(rec);
+  uffInCorso.delete(k);
+  if (error) {
+    if (vecchio) uff.set(k, vecchio); else uff.delete(k);
+    dopoUff();
+    alert("Non salvato su internet (" + error.message + "). Riprova.");
+  }
+}
+
+// ===== NET A.: solo i centri di lavoro IM, M, LS, LT, PI, PU, SA, TE, TR, RO, LI, ZI, LA, FE nella colonna Centro (secondo clic: si toglie)
 function netAttivo() {
   const s = filtri["Centro"];
   return !!s && s.size === CENTRI_NETA.length && CENTRI_NETA.every(c => s.has(c));
